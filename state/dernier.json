@@ -1,14 +1,14 @@
 {
   "mode": "papier",
-  "date": "2027-01-01 17:29",
+  "date": "2027-01-01 17:35",
   "jour": 1,
   "perf_pct": 0.0,
-  "btc_pct": 0.0,
+  "btc_pct": -0.01,
   "position": "EUR",
   "cible": "EUR",
   "favorite": "UNI",
   "btc_vs_mm50_pct": -5.11,
   "actions": "aucune",
   "arret": "",
-  "cle": "absente"
+  "cle": "ok"
 }
