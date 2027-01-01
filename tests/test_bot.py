@@ -194,6 +194,13 @@ class Stops(unittest.TestCase):
         r = run.step(st, b, api, self.SIG, 100., 30 * 86400)
         self.assertEqual((r["arret"], r["position"]), ("30 jours écoulés", "EUR"))
 
+    def test_key_check_never_sends_a_real_order(self):
+        api = mock.Mock()
+        api.quote.return_value = (100., 100.1)
+        run.check_key(api, PAIRS)
+        orders = [c for c in api.private.call_args_list if c.args[0] == "AddOrder"]
+        self.assertEqual([c.kwargs["validate"] for c in orders], ["true"])
+
     def test_live_without_key_refuses(self):
         with mock.patch.dict("os.environ", {"LIVE": "true"}, clear=True), self.assertRaises(SystemExit):
             run.main()
