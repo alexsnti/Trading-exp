@@ -6,7 +6,7 @@ from bot.kraken import Kraken, KrakenError, sign
 from bot.strategy import decide
 
 PAIRS = {c: {"name": n, "base": b, "price_dec": 2, "lot_dec": 8, "min_qty": .01, "min_cost": .45}
-         for c, n, b in (("XBT", "XXBTZEUR", "XXBT"), ("NEAR", "NEAREUR", "NEAR"), ("UNI", "UNIEUR", "UNI"))}
+         for c, n, b in (("XBT", "XXBTZEUR", "XXBT"), ("NEAR", "NEAREUR", "NEAR"), ("UNI", "UNIEUR", "UNI"), ("SHIB", "SHIBEUR", "SHIB"))}
 
 
 class FakeKraken:
@@ -14,7 +14,7 @@ class FakeKraken:
     def __init__(self, fills=(), cash=43.0, bal=None):
         self.fills, self.orders, self.sent = list(fills), {}, []
         self.bal = {"ZEUR": cash, **(bal or {})}
-        self.prices = {"XBT": (100., 100.1), "NEAR": (2., 2.01), "UNI": (4., 4.01)}
+        self.prices = {"XBT": (100., 100.1), "NEAR": (2., 2.01), "UNI": (4., 4.01), "SHIB": (.5, .501)}
 
     def quote(self, c):
         return self.prices[c]
@@ -172,6 +172,36 @@ class LiveBroker(unittest.TestCase):
         self.assertEqual(b.qty, {})
         self.assertEqual(api.sent[-1]["oflags"], "fciq")
         self.assertLess(float(api.sent[-1]["price"]), 2.)
+
+
+class Funding(unittest.TestCase):
+    def sell(self, api):
+        return brokers.convert(api, PAIRS, "SHIB", 43., sleep=lambda s: None)
+
+    def test_shib_sold_once_and_kept_out_of_performance(self):
+        api = FakeKraken(cash=0., bal={"SHIB": 86., "UNI": 3.})
+        self.assertEqual(run.funding_status(api, PAIRS), "SHIB à vendre")
+        self.assertTrue(self.sell(api))
+        self.assertEqual((api.bal["SHIB"], api.bal["UNI"]), (0., 3.))
+        self.assertEqual(run.funding_status(api, PAIRS), "EUR")
+        b = live(api)
+        self.assertEqual(b.qty, {})
+        self.assertAlmostEqual(b.cash, min(43., api.bal["ZEUR"]))
+
+    def test_large_holding_is_sold_only_up_to_budget(self):
+        api = FakeKraken(cash=0., bal={"SHIB": 1000.})
+        self.assertTrue(self.sell(api))
+        self.assertAlmostEqual(api.bal["SHIB"], 914.)
+
+    def test_incomplete_sale_is_reported_and_resumes(self):
+        api = FakeKraken(cash=0., bal={"SHIB": 86.}, fills=[.5] + [0] * 5)
+        self.assertFalse(self.sell(api))
+        self.assertTrue(self.sell(api))
+        self.assertAlmostEqual(api.bal["SHIB"], 0)
+
+    def test_locked_shib_does_not_count(self):
+        api = FakeKraken(cash=0., bal={"SHIB.S": 86.})
+        self.assertEqual(run.funding_status(api, PAIRS), "insuffisants")
 
 
 class Stops(unittest.TestCase):

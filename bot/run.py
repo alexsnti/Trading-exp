@@ -2,13 +2,14 @@
 import csv, json, os, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
-from .brokers import Live, Paper
+from .brokers import Live, Paper, convert, euros, free_balance
 from .kraken import Kraken
 from .strategy import COINS, decide
 
 BUDGET = 43.0             # plafond en euros
 FLOOR = 20.0 / BUDGET     # arrêt sous 20 €
 DURATION = 30 * 86400
+FUNDING = "SHIB"          # vendue une seule fois, au premier passage réel, pour obtenir les euros de départ
 STATE = Path(__file__).resolve().parent.parent / "state"
 
 
@@ -67,6 +68,15 @@ def check_key(api, pairs):
                 volume=f"{p['min_qty'] * 2:.{p['lot_dec']}f}", price=f"{bid * 0.9:.{p['price_dec']}f}")
 
 
+def funding_status(api, pairs):
+    """Dit d'où viendront les euros de départ, sans révéler de montant."""
+    bal, floor = free_balance(api), FLOOR * BUDGET
+    if euros(bal) >= floor:
+        return "EUR"
+    shib = bal.get(pairs[FUNDING]["base"], 0) * api.quote(FUNDING)[0]
+    return f"{FUNDING} à vendre" if shib >= floor else "insuffisants"
+
+
 def main():
     key, secret = os.getenv("KRAKEN_API_KEY", ""), os.getenv("KRAKEN_API_SECRET", "")
     live = os.getenv("LIVE", "").lower() == "true"
@@ -75,7 +85,7 @@ def main():
     if live and not (key and secret):
         sys.exit("LIVE=true mais la clé Kraken manque dans les secrets")
     api, now = Kraken(key, secret), time.time()
-    pairs = api.pairs(COINS)
+    pairs = api.pairs(COINS + [FUNDING])
     closes = {}
     for c in COINS:
         if c in pairs:
@@ -89,23 +99,30 @@ def main():
     mode = "reel" if live else "papier"
     path = STATE / f"{mode}.json"
     state = json.loads(path.read_text()) if path.exists() else {}
-    key_status = "absente"
+    key_status, funds, sold = "absente", "", False
     if not live and key and secret:
         try:
             check_key(api, pairs)
-            key_status = "ok"
+            key_status, funds = "ok", funding_status(api, pairs)
         except Exception as e:
             key_status = f"refusée : {e}"
     if live:
         key_status = "ok"
+        if "start" not in state and funding_status(api, pairs) != "EUR":
+            if not convert(api, pairs, FUNDING, BUDGET):
+                sys.exit(f"vente des {FUNDING} incomplète, nouvel essai au passage suivant")
+            sold = True
+            time.sleep(5)
     broker = Live(api, pairs, BUDGET) if live else Paper(api, state)
     if live and "start" not in state and equity(broker, api) < FLOOR * BUDGET:
         sys.exit("solde en euros insuffisant pour démarrer")
     finished = bool(state.get("halted")) and not broker.qty
     row = {"mode": mode, **step(state, broker, api, signal, BUDGET if live else 100.0, now)}
+    if sold:
+        row["actions"] = f"vente {FUNDING} (départ)" + ("" if row["actions"] == "aucune" else ", " + row["actions"])
     STATE.mkdir(exist_ok=True)
     path.write_text(json.dumps(state, indent=2) + "\n")
-    (STATE / "dernier.json").write_text(json.dumps({**row, "cle": key_status}, indent=2, ensure_ascii=False) + "\n")
+    (STATE / "dernier.json").write_text(json.dumps({**row, "cle": key_status, "fonds": funds}, indent=2, ensure_ascii=False) + "\n")
     if not finished:
         log = STATE / "journal.csv"
         new = not log.exists()

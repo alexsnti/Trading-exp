@@ -4,6 +4,7 @@ from .kraken import KrakenError
 
 MAKER_FEE = 0.004
 USERREF = 430127          # marque les ordres du robot ; il ne touche à aucun autre
+CONVERT_REF = 430128      # marque la vente initiale, tenue hors du calcul de performance
 ATTEMPTS = 6
 WAIT = 240                # secondes laissées à chaque ordre limite
 POLL = 20
@@ -17,6 +18,30 @@ def floor_to(x, decimals):
 
 def fmt(x, decimals):
     return f"{x:.{decimals}f}"
+
+
+def free_balance(api):
+    """Soldes négociables. « .F » (Auto Earn) se négocie ; les fonds bloqués (.S, .B, .M...) non."""
+    bal = {}
+    for k, v in api.private("Balance").items():
+        name, _, suffix = k.partition(".")
+        if suffix in ("", "F"):
+            bal[name] = bal.get(name, 0) + float(v)
+    return bal
+
+
+def euros(bal):
+    return bal.get("ZEUR", 0) + bal.get("EUR", 0)
+
+
+def convert(api, pairs, coin, limit, sleep=time.sleep):
+    """Vend `coin` contre des euros, sans dépasser `limit` euros (10 % de tolérance pour tout vendre).
+    Rend True s'il ne reste rien à vendre."""
+    b = Live(api, {coin: pairs[coin]}, 0, sleep, CONVERT_REF)
+    have, bid = free_balance(api).get(pairs[coin]["base"], 0), api.quote(coin)[0]
+    b.qty = {coin: have if have * bid <= limit * 1.1 else limit / bid}
+    b.sell(coin, urgent=True)
+    return coin not in b.qty
 
 
 class Paper:
@@ -38,22 +63,22 @@ class Paper:
 class Live:
     """Le portefeuille se recalcule à chaque passage depuis l'historique Kraken du robot :
     un fichier d'état perdu ne peut donc pas provoquer de double achat."""
-    def __init__(self, api, pairs, budget, sleep=time.sleep):
-        self.api, self.pairs, self.sleep = api, pairs, sleep
+    def __init__(self, api, pairs, budget, sleep=time.sleep, ref=USERREF):
+        self.api, self.pairs, self.sleep, self.ref = api, pairs, sleep, ref
         self.cancel_open()
         self.cash, self.qty = self.replay(budget)
         self.cap_to_balance()
 
     def cancel_open(self):
-        found = self.api.private("OpenOrders", userref=USERREF)["open"]
-        mine = [t for t, o in found.items() if o.get("userref") == USERREF]
+        found = self.api.private("OpenOrders", userref=self.ref)["open"]
+        mine = [t for t, o in found.items() if o.get("userref") == self.ref]
         for txid in mine:
             self.finish(txid)
 
     def history(self):
         orders, ofs = {}, 0
         while True:
-            r = self.api.private("ClosedOrders", userref=USERREF, ofs=ofs)
+            r = self.api.private("ClosedOrders", userref=self.ref, ofs=ofs)
             page = r["closed"]
             orders.update(page)
             ofs += len(page)
@@ -61,7 +86,7 @@ class Live:
                 break
         if len(orders) < int(r.get("count", 0)):
             raise KrakenError("historique d'ordres incomplet")
-        return [o for o in orders.values() if o.get("userref") == USERREF]
+        return [o for o in orders.values() if o.get("userref") == self.ref]
 
     def coin_of(self, pair):
         for c, p in self.pairs.items():
@@ -82,11 +107,8 @@ class Live:
         return cash, qty
 
     def cap_to_balance(self):
-        bal = {}
-        for k, v in self.api.private("Balance").items():
-            k = k.split(".")[0]                       # EUR.F, XBT.F : soldes « Auto Earn »
-            bal[k] = bal.get(k, 0) + float(v)
-        self.cash = max(0.0, min(self.cash, bal.get("ZEUR", 0) + bal.get("EUR", 0)))
+        bal = free_balance(self.api)
+        self.cash = max(0.0, min(self.cash, euros(bal)))
         for c in list(self.qty):
             names = {self.pairs[c]["base"], c}
             self.qty[c] = min(self.qty[c], sum(bal.get(n, 0) for n in names))
@@ -114,7 +136,7 @@ class Live:
         try:
             r = self.api.private(
                 "AddOrder", retry=False, ordertype="limit", type=side, pair=p["name"],
-                volume=fmt(qty, p["lot_dec"]), price=fmt(price, p["price_dec"]), userref=USERREF,
+                volume=fmt(qty, p["lot_dec"]), price=fmt(price, p["price_dec"]), userref=self.ref,
                 oflags="post,fciq" if post else "fciq", timeinforce="GTD", expiretm=f"+{WAIT + 60}")
         except KrakenError as e:
             if "Post only" in str(e):

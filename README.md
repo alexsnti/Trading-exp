@@ -23,8 +23,8 @@ Il n'utilise que des ordres limites. Seule exception au tarif de 0,40 % : lors d
 Dans GitHub, *Settings > Secrets and variables > Actions* :
 
 1. Onglet *Secrets* : ajouter `KRAKEN_API_KEY` et `KRAKEN_API_SECRET`. La clé Kraken doit pouvoir lire les fonds, consulter les ordres ouverts et clôturés, créer et annuler des ordres. Aucun droit de retrait.
-2. Attendre un passage. `state/dernier.json` doit afficher `"cle": "ok"` : Kraken a validé un ordre sans l'exécuter.
-3. Onglet *Variables* : ajouter `LIVE` avec la valeur `true`. Les 30 jours réels démarrent au passage suivant.
+2. Attendre un passage. `state/dernier.json` doit afficher `"cle": "ok"` (Kraken a validé un ordre sans l'exécuter) et `"fonds"` à `EUR` ou `SHIB à vendre`.
+3. Onglet *Variables* : ajouter `LIVE` avec la valeur `true`. Les 30 jours réels démarrent au passage suivant. Si le compte contient moins de 20 € mais des SHIB, ce premier passage les vend d'abord, à hauteur du budget et une seule fois.
 
 Pour couper : supprimer `LIVE` et vendre à la main dans Kraken si une position est ouverte. Supprimer la clé côté Kraken arrête tout aussi.
 
