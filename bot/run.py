@@ -35,21 +35,21 @@ def step(state, broker, api, signal, start_cash, now):
     btc = api.quote("XBT")[0]
     if "base" not in state:
         state.update(start=None, halted=None)
-    if not state["start"]:                 # en attente : les repères suivent jusqu'au premier achat
+    if state["start"] is None:                 # en attente : les repères suivent jusqu'au premier achat
         state.update(base=value, btc_start=btc)
     if not state["halted"]:
         if value < FLOOR * start_cash:
             state["halted"] = "plancher atteint"
-        elif state["start"] and now - state["start"] >= DURATION:
+        elif state["start"] is not None and now - state["start"] >= DURATION:
             state["halted"] = "30 jours écoulés"
     target = None if state["halted"] else signal["target"]
     actions = rebalance(broker, api, target, urgent=bool(state["halted"]))
     value = equity(broker, api)
-    if broker.qty and not state["start"]:
+    if broker.qty and state["start"] is None:
         state["start"] = now
     return {
         "date": datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d %H:%M"),
-        "jour": int((now - state["start"]) // 86400) + 1 if state["start"] else 0,
+        "jour": int((now - state["start"]) // 86400) + 1 if state["start"] is not None else 0,
         "perf_pct": round((value / state["base"] - 1) * 100, 2),
         "btc_pct": round((btc / state["btc_start"] - 1) * 100, 2),
         "position": "+".join(broker.qty) or "EUR",
