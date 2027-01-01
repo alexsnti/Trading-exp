@@ -33,19 +33,23 @@ def rebalance(broker, api, target, urgent=False):
 def step(state, broker, api, signal, start_cash, now):
     value = equity(broker, api)
     btc = api.quote("XBT")[0]
-    if "start" not in state:
-        state.update(start=now, base=value, btc_start=btc, halted=None)
+    if "base" not in state:
+        state.update(start=None, halted=None)
+    if not state["start"]:                 # en attente : les repères suivent jusqu'au premier achat
+        state.update(base=value, btc_start=btc)
     if not state["halted"]:
         if value < FLOOR * start_cash:
             state["halted"] = "plancher atteint"
-        elif now - state["start"] >= DURATION:
+        elif state["start"] and now - state["start"] >= DURATION:
             state["halted"] = "30 jours écoulés"
     target = None if state["halted"] else signal["target"]
     actions = rebalance(broker, api, target, urgent=bool(state["halted"]))
     value = equity(broker, api)
+    if broker.qty and not state["start"]:
+        state["start"] = now
     return {
         "date": datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%d %H:%M"),
-        "jour": int((now - state["start"]) // 86400) + 1,
+        "jour": int((now - state["start"]) // 86400) + 1 if state["start"] else 0,
         "perf_pct": round((value / state["base"] - 1) * 100, 2),
         "btc_pct": round((btc / state["btc_start"] - 1) * 100, 2),
         "position": "+".join(broker.qty) or "EUR",
@@ -108,13 +112,13 @@ def main():
             key_status = f"refusée : {e}"
     if live:
         key_status = "ok"
-        if "start" not in state and funding_status(api, pairs) != "EUR":
+        if "base" not in state and funding_status(api, pairs) != "EUR":
             if not convert(api, pairs, FUNDING, BUDGET):
                 sys.exit(f"vente des {FUNDING} incomplète, nouvel essai au passage suivant")
             sold = True
             time.sleep(5)
     broker = Live(api, pairs, BUDGET) if live else Paper(api, state)
-    if live and "start" not in state and equity(broker, api) < FLOOR * BUDGET:
+    if live and "base" not in state and equity(broker, api) < FLOOR * BUDGET:
         sys.exit("solde en euros insuffisant pour démarrer")
     finished = bool(state.get("halted")) and not broker.qty
     row = {"mode": mode, **step(state, broker, api, signal, BUDGET if live else 100.0, now)}

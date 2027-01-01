@@ -217,6 +217,16 @@ class Stops(unittest.TestCase):
         api.prices["NEAR"] = (9., 9.)
         self.assertEqual(run.step(st, b, api, self.SIG, 100., 2 * 86400)["position"], "EUR")
 
+    def test_clock_starts_at_first_buy(self):
+        api, st = FakeKraken(), {}
+        b, wait = Paper(api, st), {**self.SIG, "target": None}
+        self.assertEqual(run.step(st, b, api, wait, 100., 0)["jour"], 0)
+        api.prices["XBT"] = (200., 200.1)
+        r = run.step(st, b, api, self.SIG, 100., 40 * 86400)
+        self.assertEqual((r["jour"], r["position"], r["arret"], r["btc_pct"]), (1, "NEAR", "", 0))
+        self.assertEqual(run.step(st, b, api, wait, 100., 50 * 86400)["jour"], 11)
+        self.assertEqual(run.step(st, b, api, self.SIG, 100., 70 * 86400)["arret"], "30 jours écoulés")
+
     def test_stops_after_30_days(self):
         api, st = FakeKraken(), {}
         b = Paper(api, st)
