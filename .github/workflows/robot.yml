@@ -1,0 +1,39 @@
+name: robot
+on:
+  schedule:            # la bougie du jour se ferme à 00:00 UTC ; les deux autres passages rattrapent un ordre non exécuté
+    - cron: "23 0 * * *"
+    - cron: "23 6 * * *"
+    - cron: "23 12 * * *"
+  workflow_dispatch:
+  push:
+    paths: ["bot/**", "tests/**", ".github/workflows/robot.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: robot
+  cancel-in-progress: false
+jobs:
+  passage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - run: python3 -m unittest
+      - name: Passage
+        env:
+          KRAKEN_API_KEY: ${{ secrets.KRAKEN_API_KEY }}
+          KRAKEN_API_SECRET: ${{ secrets.KRAKEN_API_SECRET }}
+          LIVE: ${{ vars.LIVE }}
+        run: python3 -m bot.run
+      - name: Enregistrer le journal
+        if: always()
+        run: |
+          git config user.name "robot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state
+          git diff --cached --quiet && exit 0
+          git commit -m "Journal du robot"
+          for i in 1 2 3; do git pull --rebase && git push && exit 0; sleep 5; done
+          exit 1
