@@ -1,15 +1,15 @@
 {
-  "mode": "papier",
-  "date": "2027-01-01 17:38",
-  "jour": 1,
+  "mode": "reel",
+  "date": "2027-01-02 06:50",
+  "jour": 0,
   "perf_pct": 0.0,
-  "btc_pct": 0.09,
+  "btc_pct": 0.0,
   "position": "EUR",
   "cible": "EUR",
   "favorite": "UNI",
-  "btc_vs_mm50_pct": -5.11,
-  "actions": "aucune",
+  "btc_vs_mm50_pct": -8.24,
+  "actions": "vente SHIB (départ)",
   "arret": "",
   "cle": "ok",
-  "fonds": "SHIB à vendre"
+  "fonds": ""
 }
